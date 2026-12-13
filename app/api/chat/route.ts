@@ -303,9 +303,10 @@ Rules:
     });
 
     const MODEL_FALLBACKS = [
-      'llama-3.1-8b-instant',
       'llama-3.3-70b-versatile',
       'openai/gpt-oss-20b',
+      'llama-3.1-8b-instant',
+      'qwen/qwen3-32b',
     ];
 
     const ollamaTools = tools.filter((t) =>
@@ -368,8 +369,15 @@ Rules:
             lastErr = err;
             const msg = err instanceof Error ? err.message : String(err);
             const status = (err as { status?: number })?.status;
-            if (status === 429 || msg.includes('429') || msg.includes('rate_limit_exceeded')) {
-              addLog('Model Fallback', 'INFO', `${model} rate-limited, switching to next model...`);
+            if (
+              status === 429 ||
+              status === 404 ||
+              msg.includes('429') ||
+              msg.includes('404') ||
+              msg.includes('rate_limit_exceeded') ||
+              msg.includes('model_not_found')
+            ) {
+              addLog('Model Fallback', 'INFO', `${model} unavailable (${status || 'error'}), switching to next model...`);
               continue;
             }
             if (isHybrid) break;
