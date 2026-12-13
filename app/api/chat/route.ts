@@ -610,6 +610,15 @@ Rules:
                     result = { success: true, message: `A2A Mandate Active. An approval card for ₹${totalAmount} has been sent to the user. Do not generate a Razorpay link.` };
                     addLog(`A2A Routing`, 'INFO', `Routed to A2A mandate since user has active balance.`);
                 } else {
+                    const latestUserText = [...recentMessages].reverse().find((m) => m.role === 'user')?.parts?.[0]?.text ?? '';
+                    const explicitlyRequestedA2A = /\b(a2a|agent[- ]?to[- ]?agent|mandate|delegated|autonomous)\b/i.test(latestUserText);
+
+                    if (explicitlyRequestedA2A) {
+                        result = {
+                            error: 'A2A Delegated Mandate is not active yet. Please open Settings (gear icon in BuyBuddy Assistant) -> Delegated Consent -> Authorize Agent to activate your A2A mandate before making an A2A payment. Do not generate a payment link.'
+                        };
+                        addLog(`A2A Routing`, 'ERROR', `User requested A2A payment, but Delegated Mandate is not active.`);
+                    } else {
                     try {
                     const linkData = {
                       amount: Math.round(totalAmount * 100), // Razorpay accepts amounts in paise
@@ -653,6 +662,7 @@ Rules:
                         const rzpMsg = rzpError instanceof Error ? rzpError.message : 'Unknown error';
                         addLog(`Razorpay SDK Error`, 'ERROR', rzpMsg);
                         result = { error: `Razorpay Error: ${rzpMsg}` };
+                    }
                     }
                 }
             }

@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     if (rzpKey && rzpKey !== 'mock_key_id') {
       try {
         razorpayPayload = (await razorpay.orders.create({
-          amount: serverTotalAmount * 100, // paise
+          amount: Math.round(serverTotalAmount * 100), // paise
           currency: "INR",
           receipt: `a2a_${Math.random().toString(36).substring(7)}`,
           notes: {
