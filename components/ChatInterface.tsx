@@ -858,7 +858,7 @@ export function ChatInterface({
                   </div>
                 )}
 
-                {msg.recommendedProducts && msg.recommendedProducts.length > 0 && (
+                {!msg.negotiationOffer && !msg.paymentLink && msg.recommendedProducts && msg.recommendedProducts.length > 0 && (
                   <div className="space-y-2 pt-1">
                     {msg.recommendedProducts.slice(0, 3).map((prod) => (
                       <ChatProductCard key={prod.id} product={prod} />
