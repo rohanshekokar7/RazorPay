@@ -423,14 +423,14 @@ Rules:
                     inStock: true,
                     OR: searchTerms.map((term: string) => ({
                         OR: [
-                            { name: { contains: term } },
-                            { category: { contains: term } }
+                            { name: { contains: term, mode: 'insensitive' } },
+                            { category: { contains: term, mode: 'insensitive' } }
                         ]
                     }))
                 } : {
                     OR: [
-                        { name: { contains: args.search_term || '' } },
-                        { category: { contains: args.search_term || '' } }
+                        { name: { contains: args.search_term || '', mode: 'insensitive' } },
+                        { category: { contains: args.search_term || '', mode: 'insensitive' } }
                     ],
                     inStock: true
                 },
@@ -443,8 +443,8 @@ Rules:
                     where: { 
                         inStock: true,
                         OR: [
-                            { name: { contains: searchTerms[0] } },
-                            { category: { contains: searchTerms[0] } }
+                            { name: { contains: searchTerms[0], mode: 'insensitive' } },
+                            { category: { contains: searchTerms[0], mode: 'insensitive' } }
                         ]
                     },
                     take: 5
@@ -697,7 +697,7 @@ Rules:
                 const sanitizedName = args.product_name.replace(/['’‘]/g, "'").replace(/[“”]/g, '"');
                 const baseName = sanitizedName.split(/[-–]/)[0].trim();
                 const productMatch = await prisma.product.findFirst({
-                    where: { name: { contains: baseName } }
+                    where: { name: { contains: baseName, mode: 'insensitive' } }
                 });
                 
                 if (productMatch && productMatch.imageUrl) {

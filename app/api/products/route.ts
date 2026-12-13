@@ -24,15 +24,15 @@ export async function GET(request: Request) {
     if (search) {
       andConditions.push({
         OR: [
-          { name: { contains: search } },
-          { description: { contains: search } },
-          { category: { contains: search } },
+          { name: { contains: search, mode: 'insensitive' } },
+          { description: { contains: search, mode: 'insensitive' } },
+          { category: { contains: search, mode: 'insensitive' } },
         ],
       });
     }
 
     if (category) {
-      andConditions.push({ category: { contains: category } });
+      andConditions.push({ category: { contains: category, mode: 'insensitive' } });
     }
 
     if (inStockOnly) {
