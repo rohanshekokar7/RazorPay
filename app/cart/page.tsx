@@ -45,14 +45,15 @@ export default function CartPage() {
         return;
       }
 
-      if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || !window.Razorpay) {
+      const rzpKey = order.key || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      if (!rzpKey || !window.Razorpay) {
         showToast('Razorpay checkout is not ready. Please check your configuration.', 'error');
         setIsProcessing(false);
         return;
       }
 
       const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+        key: rzpKey,
         amount: order.amount,
         currency: order.currency,
         name: 'BuyBuddy AI',
