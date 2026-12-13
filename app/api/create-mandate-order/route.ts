@@ -39,7 +39,8 @@ export async function POST(req: Request) {
         status: 'success', 
         id: order.id,
         amount: order.amount,
-        currency: order.currency
+        currency: order.currency,
+        key: keyId,
     });
   } catch (error: unknown) {
     console.error('Error creating mandate auth order:', error);

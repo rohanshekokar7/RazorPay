@@ -74,7 +74,8 @@ export function AgentSettings() {
         return;
       }
 
-      if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) {
+      const rzpKey = data.key || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      if (!rzpKey) {
         alert('Razorpay public key (NEXT_PUBLIC_RAZORPAY_KEY_ID) is not configured in .env.local.');
         setIsAuthenticating(false);
         return;
@@ -87,7 +88,7 @@ export function AgentSettings() {
       }
       
       const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID, // Use public key
+        key: rzpKey, // Use exact key that created the order
         amount: data.amount,
         currency: data.currency,
         name: "Agentic Mandate Setup",
