@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getAuth, type Auth } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -15,4 +15,4 @@ const app = !getApps().length && firebaseConfig.apiKey
   ? initializeApp(firebaseConfig) 
   : getApps().length ? getApp() : null;
 
-export const auth = app ? getAuth(app) : null as any;
+export const auth: Auth | null = app ? getAuth(app) : null;

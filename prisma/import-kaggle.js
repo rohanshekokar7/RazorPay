@@ -1,3 +1,4 @@
+require('dotenv').config({ path: '.env.local' });
 const fs = require('fs');
 const csv = require('csv-parser');
 const { PrismaClient } = require('@prisma/client');

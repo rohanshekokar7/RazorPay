@@ -43,6 +43,8 @@ next-env.d.ts
 /app/generated/prisma
 
 dev.db
+prisma/dev.db
+prisma/dev.db-journal
 dataset1.csv
 dataset2.csv
 .env.local

@@ -2,167 +2,346 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { Search, X, Package, CheckCircle2, Clock, Truck } from 'lucide-react';
 import { CancelOrderButton } from './CancelOrderButton';
-import { getImageUrl } from '@/lib/getImageUrl';
-import { X } from 'lucide-react';
+import { ProductImage } from './ProductImage';
 
-export function OrderListClient({ orders }: { orders: any[] }) {
-  const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
+interface OrderItem {
+  id: string;
+  itemName: string;
+  amount: number;
+  status: string;
+  orderDate: string | Date;
+  expectedDeliveryDate?: string | Date | null;
+  paymentId?: string | null;
+  isAutonomous?: boolean;
+  matchedProduct?: {
+    id: string;
+    name: string;
+    description: string | null;
+    price: number;
+    imageUrl?: string | null;
+    inStock?: boolean;
+  } | null;
+}
 
-  if (orders.length === 0) {
-    return (
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-12 text-center">
-        <h3 className="text-lg font-medium text-gray-900">No orders yet</h3>
-        <p className="mt-1 text-sm text-gray-500">You haven't placed any orders using the autonomous agent.</p>
-      </div>
-    );
-  }
+const STATUS_TABS = ['All', 'Processing', 'Paid', 'Cancelled'] as const;
+
+export function OrderListClient({ orders }: { orders: OrderItem[] }) {
+  const [selectedOrder, setSelectedOrder] = useState<OrderItem | null>(null);
+  const [trackingOrderId, setTrackingOrderId] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [activeTab, setActiveTab] = useState<(typeof STATUS_TABS)[number]>('All');
+
+  const filteredOrders = orders.filter((order) => {
+    const matchesTab =
+      activeTab === 'All' ||
+      order.status.toLowerCase() === activeTab.toLowerCase();
+    const q = searchTerm.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      order.itemName.toLowerCase().includes(q) ||
+      order.id.toLowerCase().includes(q);
+    return matchesTab && matchesSearch;
+  });
 
   return (
-    <>
-      <div className="flex flex-col gap-6">
-        {orders.map((order) => (
-          <div key={order.id} className="border border-gray-200 rounded-lg bg-white overflow-hidden shadow-sm p-5">
-            <div>
-              <div className="flex items-center justify-between mb-4 pb-4 border-b border-gray-100">
-                <h3 className={`text-lg font-bold ${order.status === 'Delivered' ? 'text-gray-900' : order.status === 'Cancelled' ? 'text-red-700' : 'text-green-700'}`}>
-                  {order.status === 'Cancelled' 
-                    ? 'Cancelled' 
-                    : order.status === 'Delivered' 
-                      ? 'Delivered' 
-                      : `Arriving by ${order.expectedDeliveryDate ? new Date(order.expectedDeliveryDate).toLocaleDateString() : 'TBD'}`
-                  }
-                </h3>
-              </div>
-              
-              <div className="flex flex-col sm:flex-row gap-6">
-                <div className="w-24 h-24 bg-gray-50 border border-gray-100 rounded-md flex items-center justify-center shrink-0 overflow-hidden">
-                  <img 
-                    src={getImageUrl(order.itemName, 96, 96)} 
-                    alt={order.itemName} 
-                    className="w-full h-full object-cover cursor-pointer"
-                    onClick={() => setSelectedProduct(order)}
-                  />
-                </div>
-                
-                <div className="flex-1">
-                  <button 
-                    onClick={() => setSelectedProduct(order)}
-                    className="text-blue-600 hover:underline hover:text-orange-700 font-medium line-clamp-2 mb-1 text-left"
+    <div className="space-y-6">
+      {/* Header & Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-[#171717]">
+            My Orders
+          </h1>
+          <p className="text-[13px] text-[#6B6B6B] mt-1">
+            {orders.length} {orders.length === 1 ? 'order' : 'orders'} placed
+          </p>
+        </div>
+
+        <div className="flex items-center h-10 bg-[#F6F6F4] border border-transparent focus-within:bg-white focus-within:border-[#171717] rounded-md px-3 gap-2 w-full sm:w-72 transition-colors">
+          <Search className="w-4 h-4 text-[#6B6B6B] shrink-0" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search by item or order ID"
+            aria-label="Search orders"
+            className="flex-1 bg-transparent text-[13px] text-[#171717] placeholder:text-[#6B6B6B] focus:outline-none"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Clear order search"
+              className="text-[#6B6B6B] hover:text-[#171717]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Status Filter Tabs */}
+      <div className="flex items-center gap-6 border-b border-[#E5E5E5] overflow-x-auto hide-scrollbar">
+        {STATUS_TABS.map((tab) => {
+          const isActive = activeTab === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`pb-3 text-[13px] border-b-2 transition-colors shrink-0 ${
+                isActive
+                  ? 'border-[#087F8C] text-[#171717] font-semibold'
+                  : 'border-transparent text-[#6B6B6B] hover:text-[#171717] font-medium'
+              }`}
+            >
+              {tab}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Orders List with Subtle Dividers */}
+      {filteredOrders.length === 0 ? (
+        <div className="py-16 text-center flex flex-col items-center">
+          <Package className="w-10 h-10 text-[#6B6B6B] mb-3" strokeWidth={1.5} />
+          <h2 className="font-heading text-lg font-semibold text-[#171717] mb-1">
+            {orders.length === 0 ? 'No orders yet' : 'No matching orders'}
+          </h2>
+          <p className="text-[13px] text-[#6B6B6B] mb-6 max-w-sm">
+            {orders.length === 0
+              ? 'When you place an order, it will appear here with tracking and details.'
+              : 'Try adjusting your search query or status filter.'}
+          </p>
+          <Link
+            href="/"
+            className="px-5 py-2.5 bg-[#111827] hover:bg-black text-white text-[13px] font-medium rounded-md transition-colors"
+          >
+            Explore Products
+          </Link>
+        </div>
+      ) : (
+        <div className="divide-y divide-[#E5E5E5] border-y border-[#E5E5E5]">
+          {filteredOrders.map((order) => {
+            const isCancelled = order.status === 'Cancelled';
+            const isPaid = order.status === 'Paid';
+            const isTrackingOpen = trackingOrderId === order.id;
+
+            return (
+              <div key={order.id} className="py-6 space-y-4">
+                {/* Order Meta Row */}
+                <div className="flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#6B6B6B]">
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+                    <span>
+                      Order <strong className="font-semibold text-[#171717]">#{order.id.substring(0, 8).toUpperCase()}</strong>
+                    </span>
+                    <span>
+                      Placed {new Date(order.orderDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    </span>
+                    {order.isAutonomous && (
+                      <span className="text-[#087F8C] font-medium">AI Mandate Order</span>
+                    )}
+                  </div>
+                  <span
+                    className={`font-semibold ${
+                      isCancelled ? 'text-[#B42318]' : isPaid ? 'text-[#15803D]' : 'text-[#171717]'
+                    }`}
                   >
-                    {order.itemName}
-                  </button>
-                  <p className="text-xs text-gray-500 mb-2">Sold by: Agentic AI Vendor</p>
-                  <p className="text-sm font-semibold">₹{order.amount.toFixed(2)}</p>
-                  
-                  <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm text-gray-600">
-                    <div>
-                      <span className="font-semibold block text-xs uppercase text-gray-400 mb-1">Order Placed</span>
-                      <span>{new Date(order.orderDate).toLocaleDateString()}</span>
+                    {order.status}
+                  </span>
+                </div>
+
+                {/* Order Item Row */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div
+                      onClick={() => setSelectedOrder(order)}
+                      className="w-20 h-20 rounded-md bg-[#F6F6F4] overflow-hidden shrink-0 flex items-center justify-center cursor-pointer"
+                    >
+                      <ProductImage
+                        product={{
+                          name: order.itemName,
+                          imageUrl: order.matchedProduct?.imageUrl || null,
+                        }}
+                        width={160}
+                        height={160}
+                        className="w-full h-full object-contain p-2"
+                      />
                     </div>
-                    <div>
-                      <span className="font-semibold block text-xs uppercase text-gray-400 mb-1">Total</span>
-                      <span className="font-medium text-gray-900">₹{order.amount.toFixed(2)}</span>
+
+                    <div className="min-w-0 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrder(order)}
+                        className="text-left text-[15px] font-medium text-[#171717] hover:text-[#087F8C] transition-colors line-clamp-1"
+                      >
+                        {order.itemName}
+                      </button>
+                      <p className="text-[16px] font-semibold text-[#171717]">
+                        ₹{order.amount.toLocaleString('en-IN')}
+                      </p>
+                      <p className="text-[12px] text-[#6B6B6B]">
+                        {isCancelled
+                          ? 'Order cancelled'
+                          : order.expectedDeliveryDate
+                            ? `Expected delivery: ${new Date(order.expectedDeliveryDate).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}`
+                            : 'Preparing for dispatch'}
+                      </p>
                     </div>
-                    <div>
-                      <span className="font-semibold block text-xs uppercase text-gray-400 mb-1">Ship To</span>
-                      <span className="text-blue-600 hover:underline cursor-pointer hover:text-orange-700">Agentic Shopper ▾</span>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {!isCancelled && (
+                      <button
+                        type="button"
+                        onClick={() => setTrackingOrderId(isTrackingOpen ? null : order.id)}
+                        className="px-3.5 py-2 border border-[#E5E5E5] hover:border-[#171717] text-[12px] font-medium text-[#171717] rounded-md transition-colors"
+                      >
+                        {isTrackingOpen ? 'Hide Tracking' : 'Track Order'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOrder(order)}
+                      className="px-3.5 py-2 bg-[#111827] hover:bg-black text-white text-[12px] font-medium rounded-md transition-colors"
+                    >
+                      View Details
+                    </button>
+
+                    {!isCancelled && (
+                      <CancelOrderButton
+                        orderId={order.id}
+                        orderDate={new Date(order.orderDate).toISOString()}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Minimal Tracking Timeline */}
+                {isTrackingOpen && !isCancelled && (
+                  <div className="pt-4 mt-2 border-t border-[#E5E5E5] grid grid-cols-3 gap-4 text-[12px]">
+                    <div className="flex items-center gap-2 text-[#171717]">
+                      <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0" />
+                      <div>
+                        <p className="font-medium">Order Placed</p>
+                        <p className="text-[#6B6B6B]">{new Date(order.orderDate).toLocaleDateString('en-IN')}</p>
+                      </div>
                     </div>
-                    <div>
-                      <span className="font-semibold block text-xs uppercase text-gray-400 mb-1">Order #</span>
-                      <span className="text-gray-900 uppercase">{order.id.substring(0, 8)}</span>
-                      <div className="flex gap-2 text-xs mt-1">
-                        <button onClick={() => setSelectedProduct(order)} className="text-blue-600 hover:underline hover:text-orange-700">Details</button>
-                        <span className="text-gray-300">|</span>
-                        <a href="#" className="text-blue-600 hover:underline hover:text-orange-700">Invoice</a>
+                    <div className="flex items-center gap-2 text-[#171717]">
+                      <Clock className="w-4 h-4 text-[#087F8C] shrink-0" />
+                      <div>
+                        <p className="font-medium">{order.status}</p>
+                        <p className="text-[#6B6B6B]">Preparing shipment</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 text-[#6B6B6B]">
+                      <Truck className="w-4 h-4 shrink-0" />
+                      <div>
+                        <p className="font-medium">Estimated Delivery</p>
+                        <p>
+                          {order.expectedDeliveryDate
+                            ? new Date(order.expectedDeliveryDate).toLocaleDateString('en-IN')
+                            : 'TBD'}
+                        </p>
                       </div>
                     </div>
                   </div>
-                </div>
-                
-                <div className="flex flex-col gap-2 w-full sm:w-48 shrink-0">
-                  <button 
-                    onClick={() => setSelectedProduct(order)}
-                    className="w-full text-center bg-white hover:bg-gray-50 border border-gray-300 rounded-full px-3 py-1.5 text-sm font-medium shadow-sm transition-colors"
-                  >
-                    View your item
-                  </button>
-                  <button className="w-full text-center bg-white hover:bg-gray-50 border border-gray-300 rounded-full px-3 py-1.5 text-sm font-medium shadow-sm transition-colors">
-                    Track package
-                  </button>
-                  
-                  {order.status !== 'Cancelled' ? (
-                    <CancelOrderButton orderId={order.id} orderDate={new Date(order.orderDate).toISOString()} />
-                  ) : (
-                    <span className="w-full text-center text-red-600 text-sm font-medium mt-2 border border-red-200 rounded-full py-1.5 bg-red-50">Cancelled</span>
-                  )}
-                </div>
+                )}
               </div>
-            </div>
-          </div>
-        ))}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
-      {selectedProduct && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col shadow-2xl animate-in fade-in zoom-in duration-200">
-            <div className="flex justify-between items-center p-6 border-b border-gray-100">
-              <h2 className="text-2xl font-semibold text-gray-900">{selectedProduct.itemName}</h2>
-              <button 
-                onClick={() => setSelectedProduct(null)}
-                className="p-2 hover:bg-gray-100 rounded-full transition-colors"
+      {/* Order Details Modal */}
+      {selectedOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Order Details"
+          onClick={() => setSelectedOrder(null)}
+        >
+          <div
+            className="bg-white rounded-lg max-w-xl w-full shadow-2xl border border-[#E5E5E5] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
+              <h2 className="font-heading text-base font-semibold text-[#171717]">
+                Order #{selectedOrder.id.substring(0, 8).toUpperCase()}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                aria-label="Close order details"
+                className="p-1 text-[#6B6B6B] hover:text-[#171717]"
               >
-                <X className="h-6 w-6 text-gray-500" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            
-            <div className="flex-1 overflow-y-auto p-6 flex flex-col md:flex-row gap-8">
-              <div className="w-full md:w-1/2 flex-shrink-0">
-                <div className="aspect-square rounded-xl overflow-hidden bg-gray-50 border border-gray-100">
-                  <img 
-                    src={getImageUrl(selectedProduct.itemName, 800, 800)} 
-                    alt={selectedProduct.itemName}
-                    className="w-full h-full object-cover"
+
+            <div className="p-6 space-y-5">
+              <div className="flex gap-4 items-center">
+                <div className="w-24 h-24 rounded-md bg-[#F6F6F4] p-2 shrink-0 flex items-center justify-center">
+                  <ProductImage
+                    product={{
+                      name: selectedOrder.itemName,
+                      imageUrl: selectedOrder.matchedProduct?.imageUrl || null,
+                    }}
+                    width={200}
+                    height={200}
+                    className="w-full h-full object-contain"
                   />
                 </div>
+                <div className="space-y-1 min-w-0">
+                  <h3 className="text-[16px] font-semibold text-[#171717]">{selectedOrder.itemName}</h3>
+                  <p className="text-[18px] font-bold text-[#171717]">
+                    ₹{selectedOrder.amount.toLocaleString('en-IN')}
+                  </p>
+                  <p className="text-[12px] text-[#6B6B6B]">Status: {selectedOrder.status}</p>
+                </div>
               </div>
-              
-              <div className="flex-1 flex flex-col">
-                <div className="mb-6">
-                  <h3 className="text-3xl font-bold text-gray-900 mb-2">₹{selectedProduct.amount.toFixed(2)}</h3>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-50 text-green-700 text-sm font-medium">
-                    <div className="w-1.5 h-1.5 rounded-full bg-green-500"></div>
-                    {selectedProduct.status}
+
+              <div className="border-t border-[#E5E5E5] pt-4 space-y-2 text-[13px] text-[#6B6B6B]">
+                <div className="flex justify-between">
+                  <span>Order Date</span>
+                  <span className="text-[#171717] font-medium">
+                    {new Date(selectedOrder.orderDate).toLocaleDateString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Expected Delivery</span>
+                  <span className="text-[#171717] font-medium">
+                    {selectedOrder.expectedDeliveryDate
+                      ? new Date(selectedOrder.expectedDeliveryDate).toLocaleDateString('en-IN')
+                      : 'TBD'}
+                  </span>
+                </div>
+                {selectedOrder.paymentId && (
+                  <div className="flex justify-between">
+                    <span>Payment Reference</span>
+                    <span className="text-[#171717] font-mono text-[12px]">{selectedOrder.paymentId}</span>
                   </div>
-                </div>
-                
-                <div className="space-y-4 text-gray-600 mb-8">
-                  <p>
-                    <strong>Order ID:</strong> {selectedProduct.id}
-                  </p>
-                  <p>
-                    <strong>Order Date:</strong> {new Date(selectedProduct.orderDate).toLocaleDateString()}
-                  </p>
-                  <p>
-                    <strong>Expected Delivery:</strong> {selectedProduct.expectedDeliveryDate ? new Date(selectedProduct.expectedDeliveryDate).toLocaleDateString() : 'TBD'}
-                  </p>
-                </div>
-                
-                <div className="mt-auto flex gap-3">
-                  <button className="flex-1 bg-yellow-400 hover:bg-yellow-500 text-gray-900 font-semibold py-3 px-6 rounded-xl transition-colors shadow-sm">
-                    Buy it again
-                  </button>
-                  {selectedProduct.status !== 'Cancelled' && (
-                    <button className="flex-1 bg-white border-2 border-gray-200 hover:border-gray-300 text-gray-700 font-semibold py-3 px-6 rounded-xl transition-colors shadow-sm">
-                      Track Package
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
+
+              {selectedOrder.matchedProduct && (
+                <div className="pt-2">
+                  <Link
+                    href={`/products/${selectedOrder.matchedProduct.id}`}
+                    className="inline-block text-[13px] font-medium text-[#087F8C] hover:underline"
+                  >
+                    View product page →
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

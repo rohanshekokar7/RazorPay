@@ -1,228 +1,265 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { useCart } from '@/context/CartContext';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { Package, Trash2, ArrowLeft, Loader2 } from 'lucide-react';
+import { useToast } from '@/context/ToastContext';
 import { Navbar } from '@/components/Navbar';
-import Script from 'next/script';
-import { getImageUrl } from '@/lib/getImageUrl';
+import { Footer } from '@/components/Footer';
 import { ProductImage } from '@/components/ProductImage';
-import { useState } from 'react';
+import Link from 'next/link';
+import Script from 'next/script';
+import { Trash2, Plus, Minus, ShoppingBag, ShieldCheck, ArrowRight } from 'lucide-react';
 
 export default function CartPage() {
-  const router = useRouter();
-  const { cart, removeFromCart, updateQuantity, cartTotal } = useCart();
+  const { cart, removeFromCart, updateQuantity, clearCart, cartTotal, cartOriginalTotal } = useCart();
+  const { showToast } = useToast();
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const handlePayment = async () => {
+  useEffect(() => {
+    document.title = 'Shopping Cart | BuyBuddy AI';
+  }, []);
+
+  const itemCount = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const savings = Math.max(0, cartOriginalTotal - cartTotal);
+  const deliveryFee = cartTotal >= 499 || cartTotal === 0 ? 0 : 49;
+  const finalTotal = cartTotal + deliveryFee;
+
+  const handleCheckout = async () => {
     if (cart.length === 0) return;
     setIsProcessing(true);
 
     try {
-      // 1. Create order on the backend
       const res = await fetch('/api/create-order', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ amount: cartTotal }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: finalTotal,
+          line_items: cart.map((i) => ({ id: i.id, quantity: i.quantity, offerId: i.offerId })),
+        }),
       });
 
       const order = await res.json();
-
-      if (order.error) {
-        alert("Error creating order: " + order.error);
+      if (!res.ok || order.error) {
+        showToast(order.error || 'Error creating order.', 'error');
         setIsProcessing(false);
         return;
       }
 
-      // 2. Initialize Razorpay Checkout
+      if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || !window.Razorpay) {
+        showToast('Razorpay checkout is not ready. Please check your configuration.', 'error');
+        setIsProcessing(false);
+        return;
+      }
+
       const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID, // Use the key from env
+        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
         amount: order.amount,
         currency: order.currency,
-        name: "Razorpay",
-        description: "Order Checkout",
-        image: "https://razorpay.com/favicon.png", // Razorpay Logo
+        name: 'BuyBuddy AI',
+        description: 'Order Checkout',
         order_id: order.id,
-        handler: function (response: any) {
-          alert(`Payment successful! Payment ID: ${response.razorpay_payment_id}`);
-          // You can also verify the signature here by calling another backend route if needed
-          // After success, maybe clear the cart and redirect
+        handler: async function (response: {
+          razorpay_payment_id: string;
+          razorpay_order_id?: string;
+          razorpay_signature?: string;
+        }) {
+          try {
+            const verifyRes = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id || order.id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                line_items: cart.map((i) => ({ id: i.id, quantity: i.quantity, offerId: i.offerId })),
+              }),
+            });
+            if (!verifyRes.ok) {
+              const err = await verifyRes.json().catch(() => ({}));
+              showToast(err.error || 'Payment verification failed.', 'error');
+              return;
+            }
+            showToast(`Payment verified! Order placed.`, 'success');
+            clearCart();
+          } catch {
+            showToast('Payment succeeded, but order recording failed.', 'error');
+          }
         },
         prefill: {
-          name: typeof window !== 'undefined' ? localStorage.getItem('userName') || "" : "",
+          name: typeof window !== 'undefined' ? localStorage.getItem('userName') || '' : '',
         },
-        theme: {
-          color: "#0f172a"
-        },
-        config: {
-          display: {
-            blocks: {
-              qr: {
-                name: "Pay with QR Code",
-                instruments: [
-                  {
-                    method: "upi",
-                    flows: ["qr"]
-                  }
-                ]
-              }
-            },
-            sequence: ["block.qr"],
-            preferences: {
-              show_default_blocks: true
-            }
-          }
-        }
+        theme: { color: '#111827' },
       };
 
       const rzp1 = new window.Razorpay(options);
-      
-      rzp1.on('payment.failed', function (response: any){
-        alert("Payment Failed: " + response.error.description);
+      rzp1.on('payment.failed', function (response: { error?: { description?: string } }) {
+        showToast(response.error?.description || 'Payment failed.', 'error');
       });
-      
       rzp1.open();
-    } catch (error) {
-      console.error("Payment initialization failed:", error);
-      alert("Failed to initialize payment.");
+    } catch {
+      showToast('Failed to initialize payment.', 'error');
     } finally {
       setIsProcessing(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-100 flex flex-col">
+    <div className="min-h-screen bg-[#FFFFFF] flex flex-col">
       <Script src="https://checkout.razorpay.com/v1/checkout.js" />
-      {/* Full Amazon Header */}
       <Navbar />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-8 flex flex-col lg:flex-row gap-6">
-        
-        {/* Left: Cart Items */}
-        <div className="flex-1 bg-white p-6 rounded shadow-sm border border-gray-200">
-          <div className="flex items-end justify-between border-b border-gray-200 pb-4 mb-4">
-            <h1 className="text-2xl font-semibold text-gray-900">Shopping Cart</h1>
-            <span className="text-gray-500 text-sm">Price</span>
-          </div>
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 py-10">
+        <div className="flex items-baseline justify-between mb-8 border-b border-[#E5E5E5] pb-4">
+          <h1 className="font-heading text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-[#171717]">
+            Shopping Bag
+          </h1>
+          <span className="text-[13px] text-[#6B6B6B]">
+            {itemCount} {itemCount === 1 ? 'item' : 'items'}
+          </span>
+        </div>
 
-          {cart.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-gray-500">
-              <Package className="h-16 w-16 mb-4 text-gray-300" />
-              <h2 className="text-xl font-medium text-gray-800">Your Amazon Cart is empty.</h2>
-              <p className="mt-2 mb-6">Your shopping cart is waiting. Give it purpose – fill it with groceries, clothing, household supplies, electronics, and more.</p>
-              <Link 
-                href="/" 
-                className="px-6 py-2 bg-[#ffd814] hover:bg-[#f7ca00] text-gray-900 rounded-full font-medium shadow-sm border border-[#FCD200]"
-              >
-                Continue Shopping
-              </Link>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-6">
+        {cart.length === 0 ? (
+          <div className="py-16 text-center flex flex-col items-center">
+            <ShoppingBag className="w-10 h-10 text-[#6B6B6B] mb-3" strokeWidth={1.5} />
+            <h2 className="font-heading text-lg font-semibold text-[#171717] mb-1">
+              Your shopping bag is empty
+            </h2>
+            <p className="text-[13px] text-[#6B6B6B] max-w-sm mb-6">
+              Add items from the store or ask BuyBuddy Assistant to find products for you.
+            </p>
+            <Link
+              href="/"
+              className="px-6 py-2.5 bg-[#111827] hover:bg-black text-white text-[13px] font-medium rounded-md transition-colors"
+            >
+              Continue Shopping
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+            {/* Cart Items */}
+            <div className="lg:col-span-8 divide-y divide-[#E5E5E5] border-y border-[#E5E5E5]">
               {cart.map((item) => (
-                <div key={item.id} className="flex gap-4 border-b border-gray-100 pb-6 last:border-0 last:pb-0">
-                  <div className="w-full sm:w-48 h-48 sm:h-auto bg-white flex items-center justify-center border-b sm:border-b-0 sm:border-r border-gray-200">
-                    <ProductImage 
-                      product={item} 
-                      width={400} height={300}
-                      className="w-full h-full object-contain p-2" 
+                <div key={item.id} className="py-6 flex gap-5">
+                  <Link
+                    href={`/products/${item.id}`}
+                    className="w-24 h-24 sm:w-28 sm:h-28 rounded-md bg-[#F6F6F4] p-2 shrink-0 flex items-center justify-center"
+                  >
+                    <ProductImage
+                      product={item}
+                      width={220}
+                      height={220}
+                      className="w-full h-full object-contain"
                     />
-                  </div>
-                  <div className="flex-1 flex flex-col">
-                    <div className="flex justify-between items-start">
-                      <h3 className="text-lg font-medium text-gray-900 leading-tight pr-4">{item.name}</h3>
-                      <p className="text-xl font-bold text-gray-900 whitespace-nowrap">₹{item.price.toFixed(2)}</p>
+                  </Link>
+
+                  <div className="flex-1 min-w-0 flex flex-col">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        {item.category && (
+                          <span className="text-[11px] text-[#6B6B6B] block mb-0.5">{item.category}</span>
+                        )}
+                        <Link
+                          href={`/products/${item.id}`}
+                          className="text-[15px] font-medium text-[#171717] hover:text-[#087F8C] transition-colors line-clamp-2"
+                        >
+                          {item.name}
+                        </Link>
+                      </div>
+                      <span className="text-[16px] font-semibold text-[#171717] shrink-0">
+                        ₹{(item.price * item.quantity).toLocaleString('en-IN')}
+                      </span>
                     </div>
-                    <p className="text-sm text-green-600 mt-1">In Stock</p>
-                    <p className="text-sm text-gray-500 mt-1 line-clamp-2">{item.description}</p>
-                    
-                    <div className="mt-auto pt-4 flex items-center gap-4">
-                      <div className="flex items-center bg-gray-100 rounded-full shadow-sm border border-gray-200 overflow-hidden">
-                        <button 
+
+                    <div className="mt-auto pt-4 flex items-center justify-between">
+                      <div className="inline-flex items-center border border-[#E5E5E5] rounded-md">
+                        <button
+                          type="button"
                           onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="px-3 py-1 text-gray-600 hover:bg-gray-200 hover:text-gray-900 font-medium transition-colors"
+                          aria-label="Decrease quantity"
+                          className="p-1.5 text-[#171717] hover:bg-[#F6F6F4] transition-colors"
                         >
-                          −
+                          <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <span className="text-sm font-semibold text-gray-900 w-8 text-center">{item.quantity}</span>
-                        <button 
+                        <span className="px-3 text-[13px] font-medium text-[#171717]">{item.quantity}</span>
+                        <button
+                          type="button"
                           onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="px-3 py-1 text-gray-600 hover:bg-gray-200 hover:text-gray-900 font-medium transition-colors"
+                          aria-label="Increase quantity"
+                          className="p-1.5 text-[#171717] hover:bg-[#F6F6F4] transition-colors"
                         >
-                          +
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                      <div className="w-px h-4 bg-gray-300"></div>
-                      <button 
+
+                      <button
+                        type="button"
                         onClick={() => removeFromCart(item.id)}
-                        className="text-sm text-blue-600 hover:text-orange-500 hover:underline flex items-center gap-1"
+                        className="inline-flex items-center gap-1 text-[12px] text-[#6B6B6B] hover:text-[#B42318] transition-colors"
                       >
-                        <Trash2 className="h-4 w-4" /> Delete
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
                       </button>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-          )}
-          
-          {cart.length > 0 && (
-            <div className="mt-6 pt-4 border-t border-gray-200 text-right">
-              <p className="text-lg font-medium text-gray-900">
-                Subtotal ({cart.reduce((acc, item) => acc + item.quantity, 0)} items): <span className="font-bold text-xl">₹{cartTotal.toFixed(2)}</span>
-              </p>
-            </div>
-          )}
-        </div>
 
-        {/* Right: Checkout Sidebar */}
-        {cart.length > 0 && (
-          <div className="w-full lg:w-80 flex-shrink-0">
-            <div className="bg-white p-5 rounded shadow-sm border border-gray-200 sticky top-6">
-              <div className="flex flex-col gap-2 mb-4">
-                <p className="text-lg text-gray-900">
-                  Subtotal ({cart.reduce((acc, item) => acc + item.quantity, 0)} items): <span className="font-bold text-xl">₹{cartTotal.toFixed(2)}</span>
-                </p>
-                <div className="flex items-start gap-2 mt-2">
-                  <div className="mt-0.5 rounded-full bg-green-100 p-1 flex-shrink-0">
-                    <svg className="w-3 h-3 text-green-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7"></path></svg>
+            {/* Order Summary */}
+            <aside className="lg:col-span-4 bg-[#F6F6F4] rounded-lg p-6 space-y-5 sticky top-24">
+              <h2 className="font-heading text-lg font-semibold text-[#171717]">Order Summary</h2>
+
+              <div className="space-y-2.5 text-[13px]">
+                <div className="flex justify-between text-[#6B6B6B]">
+                  <span>Subtotal</span>
+                  <span className="text-[#171717] font-medium">₹{cartTotal.toLocaleString('en-IN')}</span>
+                </div>
+                {savings > 0 && (
+                  <div className="flex justify-between text-[#15803D]">
+                    <span>Savings</span>
+                    <span className="font-medium">-₹{savings.toLocaleString('en-IN')}</span>
                   </div>
-                  <span className="text-xs text-green-700 font-medium">Your order is eligible for FREE Delivery.</span>
+                )}
+                <div className="flex justify-between text-[#6B6B6B]">
+                  <span>Delivery</span>
+                  <span className={deliveryFee === 0 ? 'text-[#15803D] font-medium' : 'text-[#171717] font-medium'}>
+                    {deliveryFee === 0 ? 'Free' : `₹${deliveryFee}`}
+                  </span>
+                </div>
+                <div className="pt-3 border-t border-[#E5E5E5] flex justify-between items-baseline">
+                  <span className="text-[15px] font-semibold text-[#171717]">Total</span>
+                  <span className="text-xl font-bold text-[#171717]">₹{finalTotal.toLocaleString('en-IN')}</span>
                 </div>
               </div>
-              
-              <button 
-                disabled={isProcessing}
-                onClick={handlePayment}
-                className="w-full py-2.5 bg-[#ffd814] hover:bg-[#f7ca00] disabled:bg-gray-300 disabled:text-gray-500 text-gray-900 rounded-full font-medium shadow-sm transition-colors border border-[#FCD200] disabled:border-gray-300 text-sm mb-3 flex items-center justify-center gap-2"
-              >
-                {isProcessing && <Loader2 className="h-4 w-4 animate-spin" />}
-                {isProcessing ? 'Processing...' : 'Proceed to Buy'}
-              </button>
-              
-              <Link 
-                href="/"
-                className="flex items-center justify-center gap-1 w-full py-2 text-sm text-gray-600 hover:text-gray-900 hover:underline"
-              >
-                <ArrowLeft className="h-4 w-4" /> Continue Shopping
-              </Link>
-              
-              <div className="mt-4 pt-4 border-t border-gray-200">
-                <p className="text-xs text-gray-500 mb-2 font-medium">Or let AI handle it for you!</p>
-                <Link 
-                  href="/"
-                  className="flex items-center justify-center gap-2 w-full py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-full font-medium shadow-md transition-colors text-sm"
+
+              <div className="space-y-2.5">
+                <Link
+                  href="/checkout"
+                  className="w-full py-3 px-4 bg-[#111827] hover:bg-black text-white text-[13px] font-medium rounded-md transition-colors flex items-center justify-center gap-2"
                 >
-                  ✨ Ask AI to Buy
+                  <span>Proceed to Checkout</span>
+                  <ArrowRight className="w-4 h-4" />
                 </Link>
+                <button
+                  type="button"
+                  onClick={handleCheckout}
+                  disabled={isProcessing}
+                  className="w-full py-2.5 px-4 bg-white hover:bg-[#F2F1ED] border border-[#E5E5E5] text-[#171717] text-[13px] font-medium rounded-md transition-colors disabled:opacity-60"
+                >
+                  {isProcessing ? 'Preparing Razorpay…' : 'Instant Pay with Razorpay'}
+                </button>
               </div>
-            </div>
+
+              <div className="flex items-center justify-center gap-1.5 text-[12px] text-[#6B6B6B]">
+                <ShieldCheck className="w-4 h-4 text-[#15803D]" />
+                <span>Secured by Razorpay</span>
+              </div>
+            </aside>
           </div>
         )}
       </main>
+
+      <Footer />
     </div>
   );
 }

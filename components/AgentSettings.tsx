@@ -27,11 +27,11 @@ export function AgentSettings() {
   const [maxLimit, setMaxLimit] = useState(mandate.maxLimit || 500);
   
   // Convert existing string to Date or create new Date
-  const defaultDate = mandate.expiresAt 
-    ? new Date(mandate.expiresAt) 
-    : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    
-  const [expiresAtDate, setExpiresAtDate] = useState<Date | null>(defaultDate);
+  const [expiresAtDate, setExpiresAtDate] = useState<Date | null>(() =>
+    mandate.expiresAt
+      ? new Date(mandate.expiresAt)
+      : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+  );
   
   const [isSaved, setIsSaved] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
@@ -69,7 +69,19 @@ export function AgentSettings() {
       const data = await res.json();
       
       if (!res.ok || data.status !== 'success') {
-        alert('Failed to initialize mandate setup.');
+        alert(data.message || data.error || 'Failed to initialize mandate setup.');
+        setIsAuthenticating(false);
+        return;
+      }
+
+      if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) {
+        alert('Razorpay public key (NEXT_PUBLIC_RAZORPAY_KEY_ID) is not configured in .env.local.');
+        setIsAuthenticating(false);
+        return;
+      }
+
+      if (!window.Razorpay) {
+        alert('Razorpay checkout script is still loading. Please try again.');
         setIsAuthenticating(false);
         return;
       }
@@ -82,7 +94,7 @@ export function AgentSettings() {
         description: "₹1 Verification Charge for AI Agent",
         order_id: data.id,
         image: "https://razorpay.com/favicon.png",
-        handler: function (response: any) {
+        handler: function (response: { razorpay_payment_id?: string }) {
           if (response.razorpay_payment_id) {
             updateMandate({
               isActive: true,
@@ -104,11 +116,10 @@ export function AgentSettings() {
         }
       };
 
-      // @ts-ignore
       const rzp = new window.Razorpay(options);
       
-      rzp.on('payment.failed', function (response: any){
-        alert(`Payment failed! Reason: ${response.error.description}`);
+      rzp.on('payment.failed', function (response: { error?: { description?: string } }){
+        alert(`Payment failed! Reason: ${response.error?.description || 'Unknown error'}`);
       });
       
       rzp.open();
@@ -139,7 +150,7 @@ export function AgentSettings() {
         </div>
         <div>
           <h2 className="font-semibold text-white leading-tight">Delegated Consent</h2>
-          <p className="text-xs text-zinc-400">Manage your Agent's purchasing power</p>
+          <p className="text-xs text-zinc-400">Manage your Agent&apos;s purchasing power</p>
         </div>
       </div>
 

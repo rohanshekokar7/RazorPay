@@ -3,7 +3,10 @@ import { NextResponse } from 'next/server';
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { intent, currentCart, userContext } = body;
+    const { intent = '', currentCart } = body as {
+      intent?: string;
+      currentCart?: Array<{ product_id: string }>;
+    };
 
     // Simulated Active Campaigns in the database
     const activeCampaigns = [
@@ -25,18 +28,24 @@ export async function POST(request: Request) {
       }
     ];
 
-    let instructions = [];
-    let appliedCampaigns = [];
+    const instructions: Array<{
+      type: string;
+      priority: string;
+      target_items: string[];
+      system_prompt: string;
+    }> = [];
+    const appliedCampaigns: string[] = [];
 
     // Check if the current intent or cart triggers any campaigns
+    const normalizedIntent = typeof intent === 'string' ? intent.toLowerCase() : '';
     for (const campaign of activeCampaigns) {
       // Very simple logic: if the user mentions the trigger item or it's in the cart
-      const intentMatches = campaign.trigger_items.some(item => intent.toLowerCase().includes("coffee") && item === "prod_coffee_01" || intent.toLowerCase().includes("laptop") && item === "prod_laptop_01");
-      const cartMatches = currentCart?.some((item: any) => campaign.trigger_items.includes(item.product_id));
+      const intentMatches = campaign.trigger_items.some(item => (normalizedIntent.includes("coffee") && item === "prod_coffee_01") || (normalizedIntent.includes("laptop") && item === "prod_laptop_01"));
+      const cartMatches = currentCart?.some((item) => campaign.trigger_items.includes(item.product_id));
 
       if (intentMatches || cartMatches) {
         // Ensure the upsell item isn't already in the cart
-        const alreadyHasUpsell = currentCart?.some((item: any) => campaign.upsell_items.includes(item.product_id));
+        const alreadyHasUpsell = currentCart?.some((item) => campaign.upsell_items.includes(item.product_id));
         
         if (!alreadyHasUpsell) {
           instructions.push({

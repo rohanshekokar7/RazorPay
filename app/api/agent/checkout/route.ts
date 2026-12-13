@@ -28,6 +28,10 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { product_id, negotiated_price } = body;
 
+    if (!product_id || typeof product_id !== 'string') {
+      return NextResponse.json({ error: "Missing or invalid product_id" }, { status: 400 });
+    }
+
     console.log(`\n[AUDIT TRAIL] 🤖 Received Checkout Request from Authenticated External Agent`);
     console.log(`[AUDIT TRAIL] Product ID: ${product_id}, Requested Price: ₹${negotiated_price || 'Base Price'}`);
 
@@ -88,8 +92,9 @@ export async function POST(req: Request) {
       currency: "INR"
     });
 
-  } catch (error: any) {
-    console.error(`[AUDIT TRAIL] 🚨 Server Error:`, error.message);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[AUDIT TRAIL] 🚨 Server Error:`, message);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

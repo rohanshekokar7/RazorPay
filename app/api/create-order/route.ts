@@ -1,12 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Razorpay from 'razorpay';
+import { getNegotiationSessionId } from '@/lib/session';
+import { validateAndPriceCartItems, type CheckoutLineItemInput } from '@/lib/cartValidation';
 
 export async function POST(req: NextRequest) {
   try {
-    const { amount } = await req.json();
+    const body = await req.json();
+    const { amount, line_items } = body as {
+      amount?: number;
+      line_items?: CheckoutLineItemInput[];
+    };
 
-    // Make sure we have the keys available
-    if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    let amountPaise: number;
+
+    if (Array.isArray(line_items) && line_items.length > 0) {
+      const session = await getNegotiationSessionId();
+      const validated = await validateAndPriceCartItems(line_items, session.sessionId);
+      if (!validated.ok) {
+        return NextResponse.json({ error: validated.error }, { status: validated.statusCode });
+      }
+      amountPaise = validated.totalPaise;
+    } else {
+      const numericAmount = Number(amount);
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        return NextResponse.json({ error: 'Invalid order amount.' }, { status: 400 });
+      }
+      amountPaise = Math.round(numericAmount * 100);
+    }
+
+    const keyId = process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+
+    if (!keyId || !keySecret) {
       return NextResponse.json(
         { error: 'Razorpay keys not found in environment variables.' },
         { status: 500 }
@@ -14,28 +39,24 @@ export async function POST(req: NextRequest) {
     }
 
     const instance = new Razorpay({
-      key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
-      key_secret: process.env.RAZORPAY_KEY_SECRET,
+      key_id: keyId,
+      key_secret: keySecret,
     });
 
-    const options = {
-      // Razorpay expects amount in smallest currency subunit (paise for INR, cents for USD)
-      // Since this is a demo, let's treat the final total as INR for Razorpay.
-      // E.g. $2500 -> ₹2500 -> 250000 paise
-      amount: Math.round(amount * 100), 
+    const order = await instance.orders.create({
+      amount: amountPaise,
       currency: 'INR',
       receipt: `receipt_order_${Date.now()}`,
-    };
+    });
 
-    const order = await instance.orders.create(options);
-    
     return NextResponse.json({
       id: order.id,
       currency: order.currency,
       amount: order.amount,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error creating Razorpay order:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    const message = error instanceof Error ? error.message : 'Failed to create order';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

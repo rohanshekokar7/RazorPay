@@ -1,44 +1,52 @@
+import type { Metadata } from 'next';
 import { Navbar } from '@/components/Navbar';
+import { Footer } from '@/components/Footer';
 import prisma from '@/lib/prisma';
 import { OrderListClient } from '@/components/OrderListClient';
 
 export const dynamic = 'force-dynamic';
 
+export const metadata: Metadata = {
+  title: 'My Orders',
+};
+
 export default async function OrdersPage() {
   const dbOrders = await prisma.order.findMany({
     orderBy: {
-      orderDate: 'desc'
-    }
+      orderDate: 'desc',
+    },
+  });
+
+  const allProducts = await prisma.product.findMany({
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      price: true,
+      imageUrl: true,
+      inStock: true,
+    },
+  });
+
+  const ordersWithProduct = dbOrders.map((order: (typeof dbOrders)[number]) => {
+    const cleanName = order.itemName.split(' (x')[0].trim().toLowerCase();
+    const matchedProduct =
+      allProducts.find((p: (typeof allProducts)[number]) => p.name.toLowerCase() === cleanName) ||
+      allProducts.find((p: (typeof allProducts)[number]) => cleanName.includes(p.name.toLowerCase())) ||
+      null;
+    return {
+      ...order,
+      matchedProduct,
+    };
   });
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
+    <div className="min-h-screen bg-[#FFFFFF] flex flex-col">
       <Navbar />
-      
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 py-8">
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-normal">Your Orders</h1>
-          <div className="flex items-center gap-2">
-            <input 
-              type="text" 
-              placeholder="Search all orders" 
-              className="border border-gray-300 rounded px-3 py-1.5 text-sm w-64 focus:outline-none focus:border-blue-500 shadow-sm"
-            />
-            <button className="bg-gray-800 text-white px-4 py-1.5 rounded-full text-sm font-medium hover:bg-gray-700 transition-colors">
-              Search Orders
-            </button>
-          </div>
-        </div>
-
-        <div className="flex space-x-6 border-b border-gray-200 mb-6">
-          <button className="text-sm font-semibold text-orange-700 border-b-2 border-orange-700 pb-2">Orders</button>
-          <button className="text-sm font-medium text-blue-600 hover:text-orange-700 hover:underline pb-2">Buy Again</button>
-          <button className="text-sm font-medium text-blue-600 hover:text-orange-700 hover:underline pb-2">Not Yet Shipped</button>
-          <button className="text-sm font-medium text-blue-600 hover:text-orange-700 hover:underline pb-2">Cancelled Orders</button>
-        </div>
-
-        <OrderListClient orders={dbOrders} />
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 md:px-6 py-10">
+        <OrderListClient orders={ordersWithProduct} />
       </main>
+      <Footer />
     </div>
   );
 }

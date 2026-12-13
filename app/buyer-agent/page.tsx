@@ -45,7 +45,14 @@ export default function BuyerAgentSimulator() {
 
       // Step 2: Select a product and determine strategy
       // Pick the most expensive product for demonstration
-      const targetProduct = catalog.products.reduce((prev: any, current: any) => (prev.price_inr > current.price_inr) ? prev : current);
+      interface AgentCatalogProduct {
+        product_id: string;
+        name: string;
+        price_inr: number;
+        negotiation_allowed: boolean;
+        max_discount_percentage: number;
+      }
+      const targetProduct = (catalog.products as AgentCatalogProduct[]).reduce((prev, current) => (prev.price_inr > current.price_inr) ? prev : current);
       addLog(`🤖 [Buyer AI]: Selected target product -> ${targetProduct.name} (Base Price: ₹${targetProduct.price_inr})`, 'info');
       
       let negotiatedPrice = targetProduct.price_inr;
@@ -90,8 +97,9 @@ export default function BuyerAgentSimulator() {
       
       await sleep(1000);
       addLog('🤖 [Buyer AI]: Autonomous purchasing sequence complete.', 'info');
-    } catch (err: any) {
-      addLog(`🚨 [Buyer AI]: Simulation crashed: ${err.message}`, 'error');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      addLog(`🚨 [Buyer AI]: Simulation crashed: ${message}`, 'error');
     } finally {
       setIsRunning(false);
     }
@@ -124,7 +132,7 @@ export default function BuyerAgentSimulator() {
         >
           {logs.length === 0 && !isRunning && (
             <div className="text-gray-500 italic flex items-center justify-center h-full">
-              Press 'Start Simulation' to boot the autonomous buyer agent.
+              Press &apos;Start Simulation&apos; to boot the autonomous buyer agent.
             </div>
           )}
           

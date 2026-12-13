@@ -1,37 +1,34 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { getImageUrl } from '@/lib/getImageUrl';
 
-export function ProductImage({ product, width = 400, height = 300, className = "" }: { product: any, width?: number, height?: number, className?: string }) {
+interface ProductImageProps {
+  product: { name: string; imageUrl?: string | null };
+  width?: number;
+  height?: number;
+  className?: string;
+}
+
+export function ProductImage({ product, width = 400, height = 300, className = "" }: ProductImageProps) {
   const fallbackSrc = getImageUrl(product.name, width, height);
-  const defaultSrc = product.imageUrl || fallbackSrc;
-  
-  const [src, setSrc] = useState(defaultSrc);
-  const [error, setError] = useState(false);
+  const proxiedSrc = product.imageUrl
+    ? (product.imageUrl.startsWith('http://img')
+        ? `https://images.weserv.nl/?url=${encodeURIComponent(product.imageUrl)}`
+        : product.imageUrl)
+    : fallbackSrc;
 
-  const getProxiedUrl = (url: string | null) => {
-    if (!url) return fallbackSrc;
-    if (url.startsWith('http://img')) {
-      return `https://images.weserv.nl/?url=${encodeURIComponent(url)}`;
-    }
-    return url;
-  };
-
-  // If product changes, reset state
-  useEffect(() => {
-    setSrc(getProxiedUrl(product.imageUrl));
-    setError(false);
-  }, [product.imageUrl, product.name, width, height]);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const isError = failedSrc === proxiedSrc;
 
   return (
     <img 
-      src={error ? fallbackSrc : src} 
+      src={isError ? fallbackSrc : proxiedSrc} 
       alt={product.name} 
       className={className} 
       onError={() => {
-        if (!error) {
-          setError(true);
+        if (!isError) {
+          setFailedSrc(proxiedSrc);
         }
       }}
       loading="lazy"

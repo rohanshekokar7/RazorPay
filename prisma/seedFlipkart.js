@@ -1,10 +1,11 @@
 require('dotenv').config({ path: '.env.local' });
+const path = require('path');
 const fs = require('fs');
 const csv = require('csv-parser');
 const { PrismaClient } = require('@prisma/client');
 
 const prisma = new PrismaClient();
-const CSV_FILE_PATH = '/Users/rohanpradipshekokar/Downloads/RazorPay/flipkart_com-ecommerce_sample.csv';
+const CSV_FILE_PATH = path.join(__dirname, '..', 'flipkart_com-ecommerce_sample.csv');
 const MAX_PRODUCTS = 500;
 
 async function main() {

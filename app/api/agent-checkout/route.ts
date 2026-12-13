@@ -10,7 +10,7 @@ const razorpay = new Razorpay({
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { amount: clientAmount, category, mandate, itemName, bypassMandate, line_items } = body;
+    const { amount: clientAmount, mandate, itemName, bypassMandate, line_items } = body;
 
     let serverTotalAmount = 0;
 
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
         if (product) {
           const discount = Math.min(item.requested_discount_percentage || 0, 18);
           const discountedPrice = product.price * (1 - (discount / 100));
-          serverTotalAmount += discountedPrice * item.quantity;
+          serverTotalAmount += discountedPrice * (item.quantity || 1);
         }
       }
     } else {
@@ -29,6 +29,13 @@ export async function POST(request: Request) {
     }
 
     serverTotalAmount = Math.round(serverTotalAmount);
+
+    if (!Number.isFinite(serverTotalAmount) || serverTotalAmount <= 0) {
+      return NextResponse.json(
+        { status: 'error', message: 'Invalid order amount.' },
+        { status: 400 }
+      );
+    }
 
     // Validate the presence of the mandate
     if (!bypassMandate && (!mandate || !mandate.isActive)) {
@@ -71,13 +78,24 @@ export async function POST(request: Request) {
     const expectedDeliveryDate = new Date();
     expectedDeliveryDate.setDate(orderDate.getDate() + 3);
 
-    let razorpayPayload: any = null;
+    let razorpayPayload: {
+      id: string;
+      entity?: string;
+      amount?: number | string;
+      currency?: string;
+      status?: string;
+      method?: string;
+      description?: string;
+      recurring?: boolean;
+      token_id?: string;
+      notes?: Record<string, unknown>;
+    } | null = null;
     const rzpKey = process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
 
     // Priority 4: Server-to-Server Razorpay API Call
     if (rzpKey && rzpKey !== 'mock_key_id') {
       try {
-        razorpayPayload = await razorpay.orders.create({
+        razorpayPayload = (await razorpay.orders.create({
           amount: serverTotalAmount * 100, // paise
           currency: "INR",
           receipt: `a2a_${Math.random().toString(36).substring(7)}`,
@@ -85,7 +103,7 @@ export async function POST(request: Request) {
             agent_id: "ai_clerk_001",
             autonomous: !bypassMandate ? 'true' : 'false'
           }
-        });
+        })) as unknown as { id: string; entity?: string; amount?: number | string; currency?: string; status?: string; notes?: Record<string, unknown> };
       } catch (error) {
         console.error("Razorpay SDK Error in A2A:", error);
       }
@@ -118,7 +136,7 @@ export async function POST(request: Request) {
         status: 'Processing',
         orderDate: orderDate,
         expectedDeliveryDate: expectedDeliveryDate,
-        paymentId: razorpayPayload.id
+        paymentId: String(razorpayPayload?.id || '')
       }
     });
 
@@ -132,10 +150,11 @@ export async function POST(request: Request) {
       { status: 200 }
     );
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Agent checkout error:', error);
+    const message = error instanceof Error ? error.message : 'Agent checkout failed';
     return NextResponse.json(
-      { status: 'error', message: error.message }, 
+      { status: 'error', message }, 
       { status: 500 }
     );
   }

@@ -2,16 +2,31 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import Link from 'next/link';
-import AcidSquares from '@/components/AcidSquares';
+import Image from 'next/image';
+import { Mail, Lock, User, Eye, EyeOff, Loader2, Phone } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { RecaptchaVerifier, signInWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
+
+function BuyBuddyLogo() {
+  return (
+    <Link href="/" className="inline-flex items-center gap-2.5 focus:outline-none">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="7" width="18" height="14" rx="3" stroke="#087F8C" strokeWidth="1.9" />
+        <path d="M8 7V6a4 4 0 0 1 8 0v1" stroke="#087F8C" strokeWidth="1.9" strokeLinecap="round" />
+        <path d="M9.5 13.5c.8 1 1.6 1.5 2.5 1.5s1.7-.5 2.5-1.5" stroke="#087F8C" strokeWidth="1.75" strokeLinecap="round" />
+      </svg>
+      <span className="text-[22px] font-bold tracking-[-0.03em] text-[#111827]">
+        BuyBuddy <span className="text-[#087F8C] font-semibold">AI</span>
+      </span>
+    </Link>
+  );
+}
 
 export default function LoginPage() {
   const router = useRouter();
   const [isLogin, setIsLogin] = useState(true);
-  
+
   // Form fields
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -19,18 +34,22 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [otp, setOtp] = useState('');
-  
+
   // UI states
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  
-  // OTP states
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // OTP states (preserved for Firebase Phone Auth when configured)
   const [isOtpSent, setIsOtpSent] = useState(false);
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
 
   useEffect(() => {
-    // Initialize reCAPTCHA when component mounts
+    document.title = isLogin ? 'Sign In | BuyBuddy AI' : 'Create Account | BuyBuddy AI';
+  }, [isLogin]);
+
+  useEffect(() => {
     if (auth && !window.recaptchaVerifier) {
       window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
         size: 'invisible',
@@ -40,80 +59,81 @@ export default function LoginPage() {
       });
     }
 
-    // Try to get location on login page load if not already set
     if (!localStorage.getItem('userLocation') && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(async (position) => {
-        try {
-          const { latitude, longitude } = position.coords;
-          const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`);
-          const data = await response.json();
-          
-          const city = data.address.city || data.address.town || data.address.village || data.address.county || "";
-          const postcode = data.address.postcode || "";
-          const locationString = `${city} ${postcode}`.trim();
-          
-          if (locationString) {
-            localStorage.setItem('userLocation', locationString);
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          try {
+            const { latitude, longitude } = position.coords;
+            const response = await fetch(
+              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+            );
+            const data = await response.json();
+            const city = data.address?.city || data.address?.town || data.address?.village || data.address?.county || '';
+            const postcode = data.address?.postcode || '';
+            const locationString = `${city} ${postcode}`.trim();
+            if (locationString) {
+              localStorage.setItem('userLocation', locationString);
+            }
+          } catch {
+            // Ignore geolocation reverse-lookup errors
           }
-        } catch (error) {
-          console.error("Error fetching location in login:", error);
+        },
+        () => {
+          // Ignore geolocation permission errors
         }
-      }, (error) => {
-        console.error("Geolocation error in login:", error);
-      });
+      );
     }
   }, []);
 
+  const switchMode = (toLogin: boolean) => {
+    setIsLogin(toLogin);
+    setErrorMessage(null);
+    setIsOtpSent(false);
+    setOtp('');
+  };
+
   const handleSendOtp = async () => {
     if (!auth) {
-      alert("Firebase is not configured! Please add your Firebase credentials to the .env file as instructed.");
+      setErrorMessage('Firebase Phone Auth is not configured in .env.local.');
       return;
     }
-    
-    if (!phone) {
-      alert("Please enter a valid phone number with country code (e.g. +1234567890)");
+
+    if (!phone.trim()) {
+      setErrorMessage('Please enter a valid phone number (e.g. +919876543210).');
       return;
     }
-    
+
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       const appVerifier = window.recaptchaVerifier;
-      const formattedPhone = phone.startsWith('+') ? phone : `+91${phone}`; // default to +91 if no country code (example)
+      const formattedPhone = phone.trim().startsWith('+') ? phone.trim() : `+91${phone.trim()}`;
       const confirmation = await signInWithPhoneNumber(auth, formattedPhone, appVerifier);
       setConfirmationResult(confirmation);
       setIsOtpSent(true);
-      alert("OTP sent to your phone!");
-    } catch (error: any) {
-      console.error("Error sending OTP:", error);
-      alert(error.message || "Failed to send OTP. Make sure to include country code.");
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Failed to send OTP. Please check your phone number.';
+      setErrorMessage(msg);
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleVerifyOtpAndSignup = async () => {
-    if (!otp || !confirmationResult) return;
-    
+    if (!otp.trim() || !confirmationResult) {
+      setErrorMessage('Please enter the verification code sent to your phone.');
+      return;
+    }
+
     setIsLoading(true);
+    setErrorMessage(null);
     try {
-      await confirmationResult.confirm(otp);
-      
-      // OTP Verified successfully!
-      // Here you would typically call your backend API to save the user in Postgres
-      /*
-      await fetch('/api/auth/signup', {
-        method: 'POST',
-        body: JSON.stringify({ name, email, phone, password })
-      });
-      */
-      
-      const displayName = name || email.split('@')[0];
+      await confirmationResult.confirm(otp.trim());
+      const displayName = name.trim() || email.split('@')[0];
       localStorage.setItem('userName', displayName);
-      alert("Phone verified successfully! Account created.");
       router.push('/');
-    } catch (error: any) {
-      console.error("Error verifying OTP:", error);
-      alert("Invalid OTP. Please try again.");
+    } catch {
+      setErrorMessage('Invalid verification code. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -121,229 +141,283 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    if (isLoading) return;
+    setErrorMessage(null);
+
+    if (!email.trim() || !password) {
+      setErrorMessage('Please enter your email address and password.');
+      return;
+    }
+
     if (isLogin) {
-      // Handle Login
-      if (email === 'admin@gmail.com') {
-        if (password === 'Admin@123') {
-          localStorage.setItem('userName', 'Admin');
-          localStorage.setItem('isAdmin', 'true');
-          router.push('/');
-        } else {
-          alert('Invalid admin credentials!');
+      setIsLoading(true);
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setErrorMessage(data.error || 'Invalid email address or password.');
           return;
         }
-      } else {
-        alert('Invalid email or password!');
+        localStorage.setItem('userName', data.user?.name || email.split('@')[0]);
+        if (data.user?.role === 'ADMIN') {
+          localStorage.setItem('isAdmin', 'true');
+        } else {
+          localStorage.removeItem('isAdmin');
+        }
+        if (data.user?.address) {
+          localStorage.setItem('userLocation', data.user.address);
+        }
+        router.push('/');
+        return;
+      } catch {
+        setErrorMessage('Unable to reach authentication server.');
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
+    // Registration validation
+    if (!name.trim()) {
+      setErrorMessage('Please enter your full name.');
+      return;
+    }
+    if (password.length < 6) {
+      setErrorMessage('Password must be at least 6 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMessage('Passwords do not match.');
+      return;
+    }
+
+    if (isOtpSent) {
+      await handleVerifyOtpAndSignup();
+      return;
+    }
+
+    if (auth && phone.trim()) {
+      await handleSendOtp();
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          phone: phone.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMessage(data.error || 'Failed to create account.');
         return;
       }
-    } else {
-      // Handle Signup
-      if (password !== confirmPassword) {
-        alert('Passwords do not match!');
-        return;
-      }
-      
-      // If OTP is already sent, verify it
-      if (isOtpSent) {
-        await handleVerifyOtpAndSignup();
-      } else {
-        // Otherwise, send OTP
-        await handleSendOtp();
-      }
+      localStorage.setItem('userName', data.user?.name || name.trim());
+      localStorage.removeItem('isAdmin');
+      router.push('/');
+    } catch {
+      setErrorMessage('Unable to reach registration server.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center p-4 font-sans bg-gray-50 overflow-hidden">
-      <div id="recaptcha-container"></div>
-      
-      {/* Animated Background */}
-      <div className="absolute inset-0 z-0 opacity-80">
-        <AcidSquares
-          color1="#0f172a"
-          color2="#2563eb"
-          color3="#93c5fd"
-          speed={0.4}
-          density={12.0}
-          brightness={1.2}
-        />
-      </div>
-      
-      {/* Modern Login Card */}
-      <div className="relative z-10 w-full max-w-[420px] bg-white/80 backdrop-blur-lg rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.15)] p-8 sm:p-10 border border-white/60 transition-all duration-300">
-        
-        {/* Logo & Header */}
-        <div className="flex flex-col items-center mb-8">
-          <Link href="/" className="mb-6 flex items-center justify-center">
-            <img 
-              src="/images/logo-transparent.png" 
-              alt="Buy BuDDY AI" 
-              className="h-16 object-contain" 
-            />
-          </Link>
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">
-            {isLogin ? 'Welcome back' : 'Create an account'}
-          </h1>
-          <p className="text-sm text-gray-500 text-center">
-            {isLogin 
-              ? 'Please enter your details to sign in to your account.' 
-              : isOtpSent 
-                ? 'Enter the OTP sent to your phone number.' 
-                : 'Enter your details below to get started.'}
-          </p>
-        </div>
-        
-        <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-          
-          {!isLogin && isOtpSent ? (
-            // OTP Verification Step
-            <div className="flex flex-col gap-1.5 animate-in fade-in slide-in-from-right-4 duration-300">
-              <label className="text-sm font-medium text-gray-700">Enter OTP</label>
-              <input 
-                type="text" 
-                required
-                value={otp}
-                onChange={(e) => setOtp(e.target.value)}
-                placeholder="123456"
-                className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder:text-gray-400 transition-shadow tracking-widest text-center"
-              />
-            </div>
-          ) : (
-            // Regular Login/Signup Fields
-            <>
-              {/* Name Input (Only for Sign up) */}
-              {!isLogin && (
-                <div className="flex flex-col gap-1.5 animate-in fade-in slide-in-from-top-2 duration-300">
-                  <label className="text-sm font-medium text-gray-700">Full Name</label>
-                  <input 
-                    type="text" 
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Enter your name"
-                    className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder:text-gray-400 transition-shadow"
-                  />
-                </div>
-              )}
+    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#FFFFFF]">
+      <div id="recaptcha-container" />
 
-              {/* Email Input */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-sm font-medium text-gray-700">Email address</label>
-                <input 
-                  type="email" 
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter your email"
-                  className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder:text-gray-400 transition-shadow"
+      {/* Left Section — 44% Width Lifestyle Photography */}
+      <aside className="hidden lg:flex lg:w-[44%] bg-[#F2EFEB] relative overflow-hidden flex-col justify-between">
+        <div className="relative z-10 p-10">
+          <BuyBuddyLogo />
+        </div>
+        <Image
+          src="/images/auth-lifestyle.jpg"
+          alt="Minimalist wireless headphones and wristwatch on stone pedestals"
+          fill
+          priority
+          sizes="44vw"
+          className="object-cover object-center"
+        />
+        <div className="relative z-10 p-10 pointer-events-none" />
+      </aside>
+
+      {/* Right Section — 56% Width Authentication Form */}
+      <main className="flex-1 lg:w-[56%] bg-[#FFFFFF] flex flex-col items-center justify-center px-6 py-12">
+        {/* Mobile Logo */}
+        <div className="lg:hidden mb-10">
+          <BuyBuddyLogo />
+        </div>
+
+        <div className="w-full max-w-[420px]">
+          <h1 className="text-[36px] sm:text-[40px] font-bold tracking-[-0.02em] text-[#111827] text-center mb-8">
+            {isLogin ? 'Sign In' : 'Create Account'}
+          </h1>
+
+          <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+            {!isLogin && (
+              <div className="h-[52px] rounded-[9px] border border-[#D1D5DB] focus-within:border-[#087F8C] px-4 flex items-center gap-3 bg-[#FFFFFF] transition-colors">
+                <User className="w-[18px] h-[18px] text-[#111827] shrink-0" strokeWidth={1.7} />
+                <input
+                  type="text"
+                  aria-label="Full name"
+                  placeholder="Full name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  disabled={isLoading}
+                  className="flex-1 h-full bg-transparent text-[15px] text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
                 />
               </div>
-
-              {/* Phone Input (Only for Sign up) */}
-              {!isLogin && (
-                <div className="flex flex-col gap-1.5 animate-in fade-in slide-in-from-top-2 duration-300">
-                  <label className="text-sm font-medium text-gray-700">Phone Number</label>
-                  <input 
-                    type="tel" 
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 9876543210"
-                    className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder:text-gray-400 transition-shadow"
-                  />
-                </div>
-              )}
-
-              {/* Password Input */}
-              <div className="flex flex-col gap-1.5 relative">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-gray-700">Password</label>
-                  {isLogin && (
-                    <a href="#" className="text-sm font-medium text-blue-600 hover:text-blue-500 hover:underline">Forgot password?</a>
-                  )}
-                </div>
-                <div className="relative">
-                  <input 
-                    type={showPassword ? "text" : "password"} 
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder:text-gray-400 transition-shadow pr-10"
-                  />
-                  <button 
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Confirm Password Input (Only for Sign up) */}
-              {!isLogin && (
-                <div className="flex flex-col gap-1.5 relative animate-in fade-in slide-in-from-top-2 duration-300">
-                  <label className="text-sm font-medium text-gray-700">Confirm Password</label>
-                  <div className="relative">
-                    <input 
-                      type={showConfirmPassword ? "text" : "password"} 
-                      required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder:text-gray-400 transition-shadow pr-10"
-                    />
-                    <button 
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
-                    >
-                      {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* Submit Button */}
-          <button 
-            type="submit"
-            disabled={isLoading}
-            className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white rounded-lg py-3 text-sm font-semibold shadow-md shadow-blue-600/20 transition-all mt-2 flex justify-center items-center"
-          >
-            {isLoading ? (
-              <Loader2 className="animate-spin" size={20} />
-            ) : isLogin ? (
-              'Sign in'
-            ) : isOtpSent ? (
-              'Verify OTP & Create Account'
-            ) : (
-              'Send OTP'
             )}
-          </button>
 
-          <div className="flex justify-center mt-4">
-            <span className="text-sm text-gray-500">
-              {isLogin ? "Don't have an account? " : "Already have an account? "}
-              <button 
-                type="button" 
-                onClick={() => {
-                  setIsLogin(!isLogin);
-                  setIsOtpSent(false); // Reset OTP state when toggling
-                }}
-                className="font-semibold text-blue-600 hover:text-blue-500 hover:underline"
+            <div className="h-[52px] rounded-[9px] border border-[#D1D5DB] focus-within:border-[#087F8C] px-4 flex items-center gap-3 bg-[#FFFFFF] transition-colors">
+              <Mail className="w-[18px] h-[18px] text-[#111827] shrink-0" strokeWidth={1.7} />
+              <input
+                type="email"
+                aria-label="Email address"
+                placeholder="Email address"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={isLoading}
+                autoComplete="email"
+                className="flex-1 h-full bg-transparent text-[15px] text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
+              />
+            </div>
+
+            {!isLogin && Boolean(auth) && (
+              <div className="h-[52px] rounded-[9px] border border-[#D1D5DB] focus-within:border-[#087F8C] px-4 flex items-center gap-3 bg-[#FFFFFF] transition-colors">
+                <Phone className="w-[18px] h-[18px] text-[#111827] shrink-0" strokeWidth={1.7} />
+                <input
+                  type="tel"
+                  aria-label="Phone number"
+                  placeholder="Phone number (e.g. +919876543210)"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  disabled={isLoading || isOtpSent}
+                  className="flex-1 h-full bg-transparent text-[15px] text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
+                />
+              </div>
+            )}
+
+            <div className="h-[52px] rounded-[9px] border border-[#D1D5DB] focus-within:border-[#087F8C] px-4 flex items-center gap-3 bg-[#FFFFFF] transition-colors">
+              <Lock className="w-[18px] h-[18px] text-[#111827] shrink-0" strokeWidth={1.7} />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                aria-label="Password"
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={isLoading}
+                autoComplete={isLogin ? 'current-password' : 'new-password'}
+                className="flex-1 h-full bg-transparent text-[15px] text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="text-[#111827] hover:text-[#6B7280] transition-colors p-1"
               >
-                {isLogin ? 'Sign up' : 'Sign in'}
+                {showPassword ? <EyeOff className="w-[18px] h-[18px]" strokeWidth={1.7} /> : <Eye className="w-[18px] h-[18px]" strokeWidth={1.7} />}
               </button>
-            </span>
-          </div>
+            </div>
 
-        </form>
-      </div>
+            {!isLogin && (
+              <div className="h-[52px] rounded-[9px] border border-[#D1D5DB] focus-within:border-[#087F8C] px-4 flex items-center gap-3 bg-[#FFFFFF] transition-colors">
+                <Lock className="w-[18px] h-[18px] text-[#111827] shrink-0" strokeWidth={1.7} />
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  aria-label="Confirm password"
+                  placeholder="Confirm password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  disabled={isLoading}
+                  autoComplete="new-password"
+                  className="flex-1 h-full bg-transparent text-[15px] text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  className="text-[#111827] hover:text-[#6B7280] transition-colors p-1"
+                >
+                  {showConfirmPassword ? <EyeOff className="w-[18px] h-[18px]" strokeWidth={1.7} /> : <Eye className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+                </button>
+              </div>
+            )}
 
+            {!isLogin && isOtpSent && (
+              <div className="h-[52px] rounded-[9px] border border-[#087F8C] px-4 flex items-center gap-3 bg-[#FFFFFF]">
+                <input
+                  type="text"
+                  aria-label="Verification code"
+                  placeholder="Enter 6-digit OTP"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  disabled={isLoading}
+                  className="flex-1 h-full bg-transparent text-[15px] text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
+                />
+              </div>
+            )}
+
+            {errorMessage && (
+              <p role="alert" className="text-[13px] text-[#DC2626] font-medium">
+                {errorMessage}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="h-[52px] w-full rounded-[9px] bg-[#087F8C] hover:bg-[#066570] disabled:opacity-60 text-[#FFFFFF] text-[16px] font-semibold transition-colors flex items-center justify-center gap-2 mt-1"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{isLogin ? 'Signing in...' : 'Creating account...'}</span>
+                </>
+              ) : (
+                <span>{isLogin ? 'Sign In' : isOtpSent ? 'Verify & Create Account' : 'Create Account'}</span>
+              )}
+            </button>
+          </form>
+
+          <p className="text-[14px] text-[#6B7280] text-center mt-6">
+            {isLogin ? (
+              <>
+                Don&apos;t have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode(false)}
+                  className="font-semibold text-[#087F8C] hover:underline"
+                >
+                  Create Account
+                </button>
+              </>
+            ) : (
+              <>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode(true)}
+                  className="font-semibold text-[#087F8C] hover:underline"
+                >
+                  Sign In
+                </button>
+              </>
+            )}
+          </p>
+        </div>
+      </main>
     </div>
   );
 }

@@ -5,6 +5,10 @@ const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
 export async function POST(req: Request) {
   try {
+    if (!process.env.GROQ_API_KEY) {
+      return NextResponse.json({ error: 'GROQ_API_KEY is not configured in .env.local' }, { status: 500 });
+    }
+
     const formData = await req.formData();
     const audioBlob = formData.get('file') as Blob;
     

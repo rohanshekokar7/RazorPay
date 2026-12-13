@@ -6,7 +6,7 @@ export async function GET() {
     const dbProducts = await prisma.product.findMany();
     
     // Map to JSON-LD Schema.org format with Agentic properties
-    const products = dbProducts.map(p => {
+    const products = dbProducts.map((p: { id: string; name: string; description: string; price: number; inStock: boolean }) => {
       // Allow 10% negotiation on items over 5000 INR
       const isExpensive = p.price > 5000; 
       
